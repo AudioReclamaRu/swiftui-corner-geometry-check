@@ -1,0 +1,39 @@
+name: Capture native SwiftUI vectors
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Record environment and capture untransformed paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir results
+          {
+            sw_vers
+            uname -m
+            xcodebuild -version
+            xcrun swiftc --version
+            xcrun --sdk macosx --show-sdk-version
+            printf '%s\n' "ImageOS=${ImageOS:-unknown}" "ImageVersion=${ImageVersion:-unknown}" "git=$(git rev-parse HEAD)"
+            shasum -a 256 Capture.swift
+          } > results/provenance.txt
+          xcrun --sdk macosx swiftc Capture.swift -o "$RUNNER_TEMP/capture"
+          "$RUNNER_TEMP/capture" > results/vectors.json
+          python3 -c 'import json; x=json.load(open("results/vectors.json")); assert len(x)==160 and all(y["path"] for y in x); print("captured",len(x),"native paths")'
+          (cd results && shasum -a 256 vectors.json provenance.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: swiftui-native-vectors
+          path: results/
+          if-no-files-found: error
+          retention-days: 7
